@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "bigvig-dating",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-09-05",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": {
+    // :00 = mutual emails / housekeeping. :17 = also fires so the 5:17 PM Chicago drop can run.
+    // Pairing only when America/Chicago is 17:17 (see isFivePmCentral).
+    "crons": ["0 * * * *", "17 * * * *"]
+  },
+  "vars": {
+    "APP_URL": "https://bigvig-dating.devpost67.workers.dev",
+    // Used by Resend and Brevo fallback (must be a verified sender on both)
+    "RESEND_FROM": "BigVig's Big Dating App <matches@bigvig.vip>",
+    "EMAIL_FROM": "BigVig's Big Dating App <matches@bigvig.vip>"
+  }
+}
