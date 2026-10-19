@@ -1,0 +1,9 @@
+# Cloudflare Worker secrets / local cron testing
+# Copy to .dev.vars (gitignored) for `wrangler dev --test-scheduled`
+
+SUPABASE_URL=https://kbohzyzqgknqhnuclpms.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+RESEND_API_KEY=re_xxxxxxxx
+RESEND_FROM=BigVig's Big Dating App <matches@bigvig.vip>
+APP_URL=https://bigvig-dating.devpost67.workers.dev
+CRON_SECRET=generate-a-long-random-string
