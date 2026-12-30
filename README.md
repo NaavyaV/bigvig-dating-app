@@ -1,91 +1,95 @@
 # BigVig's Big Dating App
 
-Mobile-first dating web app: **one potential match per day**, unlocked only when both people choose Interested.
+**One curated match a day for UT Dallas students. No swiping, no in-app chat.**
 
-## Stack
+![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare_Workers-F38020?logo=cloudflare&logoColor=white)
 
-- **Frontend:** Vite + React + TypeScript + Tailwind CSS v4
-- **Backend:** Supabase (Auth, Postgres, Storage, RLS, RPCs)
+**Live:** [bigvig-dating.devpost67.workers.dev](https://bigvig-dating.devpost67.workers.dev)
 
-## Setup
+Every day at 5:17 PM Central, each person in the pool gets one match. Photos stay blurred and contact details stay hidden until both people choose Interested.
 
-1. `.env` is wired to this project.
-2. **Confirm email is on.** In [Auth → URL Configuration](https://supabase.com/dashboard/project/kbohzyzqgknqhnuclpms/auth/url-configuration) set Site URL to the app origin and add Redirect URLs:
-   - `https://bigvig-dating.devpost67.workers.dev/auth/callback`
-   - `http://localhost:5173/auth/callback`
-3. Run:
+## Results
+
+As of December 2026: **175+ active users** and **1,774 matches in 79 days**. 73% of users stayed for 7 or more days.
+
+## How it works
+
+1. **Filter.** Postgres removes pairs that break a hard rule, such as age range, mutual preferences, blocks or earlier rejections.
+2. **Score.** Each remaining pair gets a weighted compatibility score. Pairs under a minimum score are dropped.
+3. **Pair.** Pairs are taken from the highest score down across the whole pool, so matches are not decided by who signed up first.
+4. **Notify.** A Cloudflare Worker sends match emails through Resend, and switches to Brevo when a rate limit or quota is hit.
+
+## Engineering highlights
+
+- **Daylight-saving-safe scheduling:** Worker crons run in UTC, so the job fires twice an hour and pairs only when it is 5:17 PM in Chicago.
+- **Private photos:** images are converted to WebP and blurred in the browser, kept in a private bucket, and served through signed URLs.
+- **Matching in SQL:** scoring and pairing live in versioned Postgres functions, next to the row-level security rules.
+- **Admin portal:** review profiles, preview compatibility and queue a pair for the next daily run.
+
+## Project structure
+
+```
+src/
+  pages/             Landing, onboarding, daily match, settings, admin
+  components/        Shared UI
+  contexts/          Auth state
+  lib/               Supabase client, photo encoding and blur, match timing
+worker/              Cloudflare Worker: cron, daily matching, email
+supabase/
+  migrations/        Schema changes, security rules and matching functions
+  functions/         Edge Function for deleting a user's stored photos
+scripts/             Photo migration and email maintenance scripts
+```
+
+## Getting started
+
+Requires Node 20+ and a Supabase project.
 
 ```bash
+git clone https://github.com/NaavyaV/bigvig-dating-app.git
+cd bigvig-dating-app
 npm install
-npm run dev
+cp .env.example .env     # add your Supabase URL and anon key
+npm run dev              # http://localhost:5173
 ```
 
-App: http://localhost:5173
+In Supabase, under Authentication → URL Configuration, add `http://localhost:5173/auth/callback` as a redirect URL. The files in `supabase/migrations/` are incremental and expect the base tables to exist.
 
-## Deploy (Cloudflare Workers)
+<details>
+<summary><b>Deployment and email setup</b></summary>
 
-```bash
-npm run deploy
-```
-
-Serves the Vite build as a Workers static SPA (`wrangler.jsonc`).
-
-**Live:** https://bigvig-dating.devpost67.workers.dev
-
-Daily matching runs at **5:17 PM America/Chicago**. The Worker cron fires at `:00` and `:17` each hour; pairing only runs at 5:17 Central. Blind-match emails go out when pairs are created; mutual-accept emails go out when both sides say Interested (checked every hour).
-
-**Admin portal** (`/admin`, `profiles.is_admin = true`): browse all users and photos, filter by gender, and queue a pair in `admin_scheduled_matches`. Queued pairs are applied at the start of the daily cycle (before algorithmic matching); those users are excluded from the normal pool that day like any other match.
-
-### Email architecture
-
-| Channel | Provider | Purpose |
-|---------|----------|---------|
-| **Supabase Auth** (confirm, reset, magic link) | **Brevo SMTP** | Configure in Supabase Dashboard → Authentication → SMTP |
-| **Match emails** (Worker cron / `/api/notify-mutual`) | **Resend** first, **Brevo** if Resend hits rate/quota limits | Worker secrets + HTTP APIs |
-
-From-address for match mail is in `wrangler.jsonc` → `vars.RESEND_FROM` / `EMAIL_FROM` (currently `BigVig's Big Dating App <matches@bigvig.vip>`). Verify that sender on **both** Resend and Brevo.
-
-### Photo storage
-
-- **All active photos:** WebP in private bucket `photos_webp` (uploads max edge ~900, ≤250KB clear).
-- New uploads always go to `photos_webp` as WebP (`PHOTO_UPLOAD_BUCKET` in `src/lib/photos.ts`).
-- Legacy JPEG bucket `photos` is emptied after cutover (kept as empty bucket name only).
-
-Watch usage:
-
-```bash
-curl "https://bigvig-dating.devpost67.workers.dev/api/storage-stats" \
-  -H "Authorization: Bearer $CRON_SECRET"
-```
-
-Also check Supabase Dashboard → **Reports** for Storage size + egress.
-
-### Secrets (required for match emails)
+Set the Worker secrets, then deploy. Local Worker testing uses the same names in `.dev.vars` (see `.dev.vars.example`).
 
 ```bash
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put RESEND_API_KEY
-npx wrangler secret put BREVO_API_KEY
+npx wrangler secret put BREVO_API_KEY    # Brevo API key, not the SMTP password
 npx wrangler secret put CRON_SECRET
+npm run deploy
 ```
 
-`BREVO_API_KEY` is Brevo’s **API key** (`xkeysib-…` from Brevo → SMTP & API → API Keys). It is **not** the SMTP password used in Supabase.
+| Email | Provider |
+| --- | --- |
+| Sign-up confirmation and password reset | Brevo SMTP, configured in Supabase Auth |
+| Match emails | Resend first, Brevo as the fallback |
 
-Manual dry-run (after secrets are set):
+The sender address is set in `wrangler.jsonc` and must be verified with both providers. Add the deployed `/auth/callback` URL to the Supabase redirect list too.
+
+Trigger the daily job by hand:
 
 ```bash
-curl -X POST "https://bigvig-dating.devpost67.workers.dev/api/run-daily-matches" \
-  -H "Authorization: Bearer $CRON_SECRET"
+curl -X POST "$APP_URL/api/run-daily-matches" -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-After deploy, add these under Supabase **Authentication → URL Configuration** (Site URL + Redirect URLs):
-- `https://bigvig-dating.devpost67.workers.dev/auth/callback`
-- `http://localhost:5173/auth/callback`
+Check photo storage usage with `GET /api/storage-stats` and the same header.
 
-## Project
+</details>
 
-- Name: **BigVig's Big Dating App**
-- Dashboard: https://supabase.com/dashboard/project/kbohzyzqgknqhnuclpms
-- API: https://kbohzyzqgknqhnuclpms.supabase.co
-- Cloudflare Worker: https://bigvig-dating.devpost67.workers.dev
+## Author
+
+Built by [Naavya Vig](https://github.com/NaavyaV).

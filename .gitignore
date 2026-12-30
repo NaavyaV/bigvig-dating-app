@@ -37,3 +37,6 @@ build/
 __pycache__/
 .venv/
 venv/
+
+# Supabase CLI state
+supabase/.temp/
